@@ -1,7 +1,7 @@
 /* Service worker: keeps the app shell available offline.
  * Network first (so updates arrive), cache as fallback. API calls are never cached. */
-const CACHE = 'rental-logger-v2';
-const SHELL = ['/', '/static/app.js?v=2', '/static/style.css?v=2', '/manifest.webmanifest',
+const CACHE = 'rental-logger-v3';
+const SHELL = ['/', '/static/app.js?v=3', '/static/style.css?v=3', '/manifest.webmanifest',
   '/static/icon-192.png', '/static/icon-512.png'];
 
 self.addEventListener('install', (e) => {

@@ -178,6 +178,26 @@ def main():
             check(wait_for(lambda: A.locator(".h-row").count() == 2), "number filter shows 2 rows for 12")
             if shots:
                 A.screenshot(path=os.path.join(shots, "3-history.png"), full_page=True)
+            # paired view
+            A.click("#h-mode button[data-v=pairs]")
+            check(wait_for(lambda: A.locator(".p-row").count() == 1), "pairs view: one rental for vehicle 12")
+            check("הוחזר" in A.inner_text(".p-row") and "←" in A.inner_text(".p-row"), "pairs row shows out -> back and status")
+            check(not A.is_visible("#h-action"), "action filter hidden in pairs view")
+            A.locator(".p-row").first.click()
+            check(A.locator("#modal-body .ev-line").count() == 2, "rental sheet shows take and return")
+            A.click("#modal-body .btn.ghost")
+            A.fill("#h-num", "")
+            check(wait_for(lambda: A.locator(".p-row").count() == 7), "pairs view lists all 7 rentals")
+            if shots:
+                A.screenshot(path=os.path.join(shots, "4-pairs.png"), full_page=True)
+            # per-vehicle view
+            A.click("#h-mode button[data-v=vehicles]")
+            check(wait_for(lambda: A.locator(".v-group").count() >= 7), "vehicles view groups per vehicle")
+            A.locator(".v-head", has_text="12").first.click()
+            check(A.locator(".v-group", has_text="12").first.locator(".p-row").count() == 1, "vehicle group expands to its rentals")
+            if shots:
+                A.screenshot(path=os.path.join(shots, "5-vehicles.png"), full_page=True)
+            A.click("#h-mode button[data-v=events]")
             A.click("#tabs button[data-tab=notes]")
             A.fill("#n-text", "קבוצה של 20 מחברה")
             A.click("#n-add")

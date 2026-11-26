@@ -3,7 +3,7 @@
  * the server in the background until the server confirms it. */
 'use strict';
 
-const APP_VERSION = '1.0.1';
+const APP_VERSION = '1.1.0';
 const POLL_MS = 5000;
 const UNDO_MS = 5000;
 const LATE_MIN = 60;
@@ -601,21 +601,29 @@ function renderHistoryFilters() {
   for (const t of viewTypes()) ts.append(el('option', { value: t }, t));
   ts.value = curT;
 }
+let histMode = store.get('histMode', 'events'); // events | pairs | vehicles
+const vOpen = new Set();
 function historyFilters() {
   return { date: $('h-day').value, number: $('h-num').value.trim(), type: $('h-type').value, action: $('h-action').value };
 }
+function serverFilters() {
+  const f = historyFilters();
+  // pairing needs both the take and the return, so in the paired views only day + number go to the server
+  return histMode === 'events' ? f : { date: f.date, number: f.number };
+}
 let histSeq = 0;
 async function loadHistory() {
-  const f = historyFilters();
+  const f = serverFilters();
   const q = new URLSearchParams(Object.entries(f).filter(([, v]) => v));
+  q.set('limit', '10000');
   const seq = ++histSeq;
   try {
     const r = await fetch('/api/events?' + q.toString(), { cache: 'no-store' });
     if (!r.ok) throw new Error();
     const res = await r.json();
     if (seq !== histSeq) return;
-    S.history = res.events; S.historyFilter = JSON.stringify(f);
-    if (!q.toString()) store.set('history', res.events);
+    S.history = res.events;
+    if (!f.date && !f.number && !f.type && !f.action) store.set('history', res.events);
     $('h-info').textContent = '';
   } catch (e) {
     if (seq !== histSeq) return;
@@ -623,23 +631,141 @@ async function loadHistory() {
   }
   renderHistory();
 }
-function viewHistory() {
-  const f = historyFilters();
+function historyBase() {
   const m = new Map(S.history.map(e => [e.id, e]));
   for (const o of S.outbox) {
     if (o.type === 'event.upsert') m.set(o.data.id, { ...m.get(o.data.id), ...o.data });
     else if (o.type === 'event.delete') m.delete(o.data.id);
   }
-  return [...m.values()].filter(e =>
+  return [...m.values()];
+}
+const byTimeDesc = (a, b) => (b.event_time || '').localeCompare(a.event_time || '') || (b.created_at || '').localeCompare(a.created_at || '');
+function viewHistory() {
+  const f = historyFilters();
+  return historyBase().filter(e =>
     (!f.date || e.day_date === f.date) && (!f.number || e.vehicle_number === f.number) &&
-    (!f.type || e.vehicle_type === f.type) && (!f.action || e.action === f.action))
-    .sort((a, b) => (b.event_time || '').localeCompare(a.event_time || '') || (b.created_at || '').localeCompare(a.created_at || ''));
+    (!f.type || e.vehicle_type === f.type) && (!f.action || e.action === f.action)).sort(byTimeDesc);
+}
+/* takes paired with returns, per day (same rules as the Excel export) */
+function historyRentals() {
+  const f = historyFilters();
+  const byDay = new Map();
+  for (const e of historyBase()) {
+    if (f.date && e.day_date !== f.date) continue;
+    if (f.number && e.vehicle_number !== f.number) continue;
+    if (!byDay.has(e.day_date)) byDay.set(e.day_date, []);
+    byDay.get(e.day_date).push(e);
+  }
+  const out = [];
+  for (const [day, evs] of byDay) {
+    for (const r of pairEvents(evs)) {
+      const src = r.take || r.ret;
+      const type = (r.take && r.take.vehicle_type) || (r.ret && r.ret.vehicle_type) || null;
+      if (f.type && type !== f.type) continue;
+      const num = (r.take && r.take.vehicle_number) || (r.ret && r.ret.vehicle_number) || null;
+      out.push({ ...r, day, num, type, sortTime: src.event_time || '' });
+    }
+  }
+  return out.sort((a, b) => b.sortTime.localeCompare(a.sortTime));
+}
+function rentalMinutes(r) {
+  if (r.take && r.ret) return Math.round((tsMs(r.ret.event_time) - tsMs(r.take.event_time)) / 60000);
+  if (r.take && r.status === 'open' && r.day === today()) {
+    const n = nowParts(); return Math.max(0, Math.floor((tsMs(`${n.date} ${n.time}`) - tsMs(r.take.event_time)) / 60000));
+  }
+  return null;
+}
+const fmtMin = (m) => m == null ? '' : (m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}` : `${m} ד׳`);
+function rentalStatus(r) {
+  if (r.status === 'ok') return { text: 'הוחזר', cls: 'ok' };
+  if (r.status === 'open' && r.day === today()) return { text: 'בחוץ', cls: 'open' };
+  if (r.status === 'no_take') return { text: 'החזרה ללא יציאה', cls: 'flag' };
+  return { text: 'יציאה ללא החזרה', cls: 'flag' };
+}
+function pairRow(r, showNum = true) {
+  const st = rentalStatus(r);
+  const mins = rentalMinutes(r);
+  const pend = pendingIds();
+  const unsent = (r.take && pend.has(r.take.id)) || (r.ret && pend.has(r.ret.id));
+  return el('button', { class: 'p-row' + (st.cls === 'flag' ? ' flag' : st.cls === 'open' ? ' open' : ''), onclick: () => openRental(r) },
+    showNum ? (r.num ? el('span', { class: 'p-num' }, r.num) : el('span', { class: 'p-num none' }, 'ללא מספר'))
+      : el('span', { class: 'p-meta' }, fmtDate(r.day)),
+    el('span', {},
+      el('div', { class: 'p-times' }, `${r.take ? hm(r.take.event_time) : '?'} ← ${r.ret ? hm(r.ret.event_time) : (st.cls === 'open' ? '…' : '?')}`),
+      el('div', { class: 'p-meta' }, [showNum ? fmtDate(r.day) : null, r.type].filter(Boolean).join(' · '),
+        unsent ? el('span', { class: 'unsent' }, ' לא נשלח') : null)),
+    el('span', { class: 'p-dur' }, fmtMin(mins), el('span', { class: 'p-badge ' + st.cls }, st.text)));
+}
+function openRental(r) {
+  openModal(b => {
+    b.append(el('h2', {}, `${r.num ? 'רכב ' + r.num : 'ללא מספר'} · ${fmtDate(r.day)}`),
+      el('div', { class: 'muted' }, [r.type, fmtMin(rentalMinutes(r)), rentalStatus(r).text].filter(Boolean).join(' · ')));
+    for (const [label, e] of [['יציאה', r.take], ['החזרה', r.ret]]) {
+      if (e) {
+        b.append(el('div', { class: 'ev-line' },
+          el('span', {}, el('b', {}, `${label} ${hm(e.event_time)}`), e.logger_name ? ` · ${e.logger_name}` : ''),
+          el('button', { class: 'btn', onclick: () => editEvent(e) }, 'ערוך')));
+      } else {
+        b.append(el('div', { class: 'ev-line' }, el('span', { class: 'muted' }, `${label}: לא נרשמה`)));
+      }
+    }
+    if (r.take && !r.ret && r.status === 'open' && r.day === S.day) {
+      b.append(el('button', { class: 'btn primary', onclick: () => { closeModal(); quickReturn(r.take.id); loadHistory(); } }, 'החזרה עכשיו'));
+    }
+    b.append(el('button', { class: 'btn ghost', onclick: closeModal }, 'סגור'));
+  });
 }
 function renderHistory() {
+  for (const b of $('h-mode').children) b.classList.toggle('on', b.dataset.v === histMode);
+  show($('h-action'), histMode === 'events');
   const list = $('h-list');
+  list.innerHTML = '';
+  if (histMode === 'events') return renderEventList(list);
+  const rentals = historyRentals();
+  if (!rentals.length) { list.append(el('div', { class: 'empty' }, 'אין השכרות')); return; }
+  const done = rentals.filter(r => r.status === 'ok');
+  const total = done.reduce((s, r) => s + rentalMinutes(r), 0);
+  list.append(el('div', { class: 'summary' },
+    el('span', {}, 'השכרות: ', el('b', {}, String(rentals.filter(r => r.take).length))),
+    el('span', {}, 'הוחזרו: ', el('b', {}, String(done.length))),
+    done.length ? el('span', {}, 'ממוצע: ', el('b', {}, fmtMin(Math.round(total / done.length)))) : null,
+    el('span', {}, 'לא תקינות: ', el('b', {}, String(rentals.filter(r => rentalStatus(r).cls === 'flag').length)))));
+  if (histMode === 'pairs') {
+    for (const r of rentals.slice(0, 500)) list.append(pairRow(r));
+    return;
+  }
+  // per vehicle
+  const groups = new Map();
+  for (const r of rentals) {
+    const k = r.num || '';
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(r);
+  }
+  const keys = [...groups.keys()].sort((a, b) => (a === '') - (b === '') || (Number(a) - Number(b)) || a.localeCompare(b));
+  for (const k of keys) {
+    const rs = groups.get(k);
+    const ok = rs.filter(r => r.status === 'ok');
+    const mins = ok.reduce((s, r) => s + rentalMinutes(r), 0);
+    const takes = rs.filter(r => r.take).length;
+    const isOut = rs.some(r => rentalStatus(r).cls === 'open');
+    const flags = rs.filter(r => rentalStatus(r).cls === 'flag').length;
+    const types = [...new Set(rs.map(r => r.type).filter(Boolean))].join(', ');
+    const open = vOpen.has(k);
+    const body = el('div', { class: 'v-body' + (open ? '' : ' hidden') }, rs.map(r => pairRow(r, false)));
+    const head = el('button', {
+      class: 'v-head', onclick: () => { open ? vOpen.delete(k) : vOpen.add(k); renderHistory(); },
+    },
+      k ? el('span', { class: 'p-num' }, k) : el('span', { class: 'p-num none' }, 'ללא מספר'),
+      el('span', { class: 'v-info' },
+        el('div', {}, el('b', {}, takes === 1 ? 'השכרה אחת' : `${takes} השכרות`), ok.length ? ` · ${fmtMin(mins)} סה״כ` : '', isOut ? ' · ' : '', isOut ? el('span', { class: 'p-badge open', style: 'display:inline' }, 'בחוץ') : null),
+        el('div', { class: 'p-meta' }, types || '—', flags ? ` · ${flags} לא תקינות` : '')),
+      el('span', { class: 'v-chev' }, open ? '▴' : '▾'));
+    list.append(el('div', { class: 'v-group' }, head, body));
+  }
+}
+function renderEventList(list) {
   const rows = viewHistory();
   const pend = pendingIds();
-  list.innerHTML = '';
   if (!rows.length) { list.append(el('div', { class: 'empty' }, 'אין רשומות')); return; }
   for (const e of rows.slice(0, 500)) {
     list.append(el('button', { class: 'h-row', onclick: () => editEvent(e) },
@@ -649,6 +775,11 @@ function renderHistory() {
       el('span', { class: 'h-time' }, hm(e.event_time))));
   }
 }
+for (const b of $('h-mode').children) b.addEventListener('click', () => {
+  if (histMode === b.dataset.v) return;
+  histMode = b.dataset.v; store.set('histMode', histMode);
+  renderHistory(); loadHistory();
+});
 for (const id of ['h-day', 'h-type', 'h-action']) $(id).addEventListener('change', loadHistory);
 let hNumTimer = null;
 $('h-num').addEventListener('input', () => { renderHistory(); clearTimeout(hNumTimer); hNumTimer = setTimeout(loadHistory, 400); });

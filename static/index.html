@@ -9,7 +9,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/icon-192.png">
 <link rel="icon" href="/static/icon-192.png">
-<link rel="stylesheet" href="/static/style.css?v=2">
+<link rel="stylesheet" href="/static/style.css?v=3">
 <title>יומן השכרות</title>
 </head>
 <body>
@@ -65,6 +65,11 @@
 
   <!-- tab 2: history -->
   <section class="tab hidden" id="tab-history">
+    <div class="seg seg3" id="h-mode">
+      <button data-v="events" class="on">אירועים</button>
+      <button data-v="pairs">יציאה+החזרה</button>
+      <button data-v="vehicles">לפי רכב</button>
+    </div>
     <div class="filters">
       <select id="h-day"><option value="">כל הימים</option></select>
       <input type="text" inputmode="numeric" id="h-num" placeholder="מספר רכב">
@@ -136,6 +141,6 @@
   <button class="btn ghost" data-m="close">סגור</button>
 </div></div>
 
-<script src="/static/app.js?v=2"></script>
+<script src="/static/app.js?v=3"></script>
 </body>
 </html>
