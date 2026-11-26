@@ -1,0 +1,4 @@
+# Own config for the Rental Logger tunnel. Passing this file with --config stops cloudflared
+# from loading the default ~/.cloudflared/config.yml (which belongs to the golf-cart tunnel).
+# The tunnel identity comes from the token file (data/tunnel-token.txt), the target from --url.
+no-autoupdate: true

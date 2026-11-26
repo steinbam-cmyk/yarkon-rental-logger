@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b5d3b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="יומן השכרות">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/icon-192.png">
+<link rel="icon" href="/static/icon-192.png">
+<link rel="stylesheet" href="/static/style.css?v=2">
+<title>יומן השכרות</title>
+</head>
+<body>
+
+<!-- ===== top bar ===== -->
+<header id="topbar" class="hidden">
+  <div class="tb-day" id="tb-day">—</div>
+  <div class="tb-status">
+    <span id="conn-dot" class="dot"></span><span id="conn-text">...</span>
+    <span id="pending" class="pending hidden"></span>
+  </div>
+  <button class="tb-menu" id="menu-btn" aria-label="תפריט">☰</button>
+</header>
+
+<!-- ===== start of day ===== -->
+<section id="screen-start" class="screen hidden">
+  <h1>פתיחת יום</h1>
+  <div id="start-existing" class="banner hidden"></div>
+  <label class="fld">תאריך<input type="date" id="st-date"></label>
+  <div class="fld">יום בשבוע<div class="chips" id="st-weekday"></div></div>
+  <label class="fld">שעת התחלה<input type="time" id="st-time"></label>
+  <div class="fld">מזג אוויר <small>(לא חובה)</small><div class="chips" id="st-weather"></div></div>
+  <div class="fld">סוג יום <small>(לא חובה)</small><div class="chips" id="st-daytype"></div></div>
+  <label class="fld">שם הרושם <small>(נשמר במכשיר)</small><input type="text" id="st-name" autocomplete="name" maxlength="40"></label>
+  <button class="btn primary big" id="st-go">התחל יום</button>
+  <div id="start-days" class="start-days"></div>
+</section>
+
+<!-- ===== main ===== -->
+<main id="screen-main" class="screen hidden">
+
+  <!-- tab 1: monitoring -->
+  <section class="tab" id="tab-monitor">
+    <div class="form-card">
+      <div class="seg" id="f-action">
+        <button data-v="take" class="on take">יציאה</button>
+        <button data-v="return" class="ret">החזרה</button>
+      </div>
+      <div class="row2">
+        <label class="fld">מספר רכב<input type="text" inputmode="numeric" pattern="[0-9]*" id="f-num" autocomplete="off" maxlength="10"></label>
+        <label class="fld">שעה
+          <span class="time-row"><input type="time" id="f-time"><button class="btn small" id="f-now" type="button">עכשיו</button></span>
+        </label>
+      </div>
+      <div class="fld">סוג רכב <span id="f-auto" class="auto hidden">אוטומטי</span><div class="chips types" id="f-types"></div></div>
+      <label class="fld hidden" id="f-other-wrap">סוג אחר <small>(לא חובה – יתווסף לרשימה)</small><input type="text" id="f-other" maxlength="40"></label>
+      <button class="btn primary big" id="f-save">שמור</button>
+    </div>
+
+    <h2 class="list-title">בחוץ עכשיו <span id="out-count" class="count">0</span></h2>
+    <div id="out-list" class="out-list"></div>
+  </section>
+
+  <!-- tab 2: history -->
+  <section class="tab hidden" id="tab-history">
+    <div class="filters">
+      <select id="h-day"><option value="">כל הימים</option></select>
+      <input type="text" inputmode="numeric" id="h-num" placeholder="מספר רכב">
+      <select id="h-type"><option value="">כל הסוגים</option></select>
+      <select id="h-action"><option value="">כל הפעולות</option><option value="take">יציאה</option><option value="return">החזרה</option></select>
+    </div>
+    <div id="h-info" class="muted"></div>
+    <div id="h-list" class="h-list"></div>
+  </section>
+
+  <!-- tab 3: notes -->
+  <section class="tab hidden" id="tab-notes">
+    <textarea id="n-text" rows="3" placeholder="למשל: קבוצה של 20 מחברה, תור של רבע שעה..."></textarea>
+    <button class="btn primary" id="n-add">הוסף הערה</button>
+    <div id="n-list" class="n-list"></div>
+  </section>
+
+  <!-- tab 4: export -->
+  <section class="tab hidden" id="tab-export">
+    <h2>ייצוא לאקסל</h2>
+    <div class="seg" id="x-mode">
+      <button data-v="all" class="on">כל הימים</button>
+      <button data-v="range">טווח תאריכים</button>
+    </div>
+    <div id="x-range" class="row2 hidden">
+      <label class="fld">מתאריך<input type="date" id="x-from"></label>
+      <label class="fld">עד תאריך<input type="date" id="x-to"></label>
+    </div>
+    <p class="muted">הקובץ כולל 4 גיליונות: אירועים, השכרות (יציאה+החזרה), ימים, הערות.</p>
+    <div id="x-warn" class="banner warn hidden"></div>
+    <button class="btn primary big" id="x-go">הורד קובץ Excel</button>
+  </section>
+
+  <!-- settings -->
+  <section class="tab hidden" id="tab-settings">
+    <h2>הגדרות</h2>
+    <label class="fld">שם הרושם (במכשיר הזה)<input type="text" id="s-name" maxlength="40"></label>
+    <button class="btn" id="s-name-save">שמור שם</button>
+    <h3>סוגי רכבים</h3>
+    <div id="s-types" class="s-types"></div>
+    <div class="row-add"><input type="text" id="s-new-type" placeholder="סוג חדש" maxlength="40"><button class="btn" id="s-add-type">הוסף</button></div>
+    <h3>היום</h3>
+    <div id="s-day" class="muted"></div>
+    <button class="btn" id="s-day-switch">החלף יום / פתח יום אחר</button>
+    <button class="btn danger" id="s-end-day">סיום יום</button>
+    <p class="muted small" id="s-version"></p>
+  </section>
+</main>
+
+<!-- bottom tabs -->
+<nav id="tabs" class="hidden">
+  <button data-tab="monitor" class="on"><span class="ti">🛺</span>ניטור</button>
+  <button data-tab="history"><span class="ti">🕘</span>השכרות קודמות</button>
+  <button data-tab="notes"><span class="ti">📝</span>הערות</button>
+  <button data-tab="export"><span class="ti">📊</span>ייצוא לאקסל</button>
+</nav>
+
+<!-- toast -->
+<div id="toast" class="toast hidden"><span id="toast-text"></span><button id="toast-undo" class="hidden">בטל</button></div>
+
+<!-- modal -->
+<div id="modal" class="modal hidden"><div class="sheet" id="modal-body"></div></div>
+
+<!-- menu -->
+<div id="menu" class="modal hidden"><div class="sheet menu-sheet">
+  <button class="btn" data-m="settings">⚙ הגדרות</button>
+  <button class="btn" data-m="end">סיום יום</button>
+  <button class="btn" data-m="refresh">רענון</button>
+  <button class="btn ghost" data-m="close">סגור</button>
+</div></div>
+
+<script src="/static/app.js?v=2"></script>
+</body>
+</html>
